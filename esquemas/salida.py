@@ -272,6 +272,41 @@ def _li(items):
     return "".join(f"<li>{i}</li>" for i in items)
 
 
+def _codigo(t: str) -> str:
+    return t.strip().split(" ")[0].strip("(),.;").upper()
+
+
+def agrupar_positivos(pos: list) -> list:
+    """Une en una sola fila los positivos que vienen del mismo sitio (p. ej. dos cables
+    del mismo fusible) y quita componentes repetidos, dejando la versión con descripción."""
+    grupos = {}
+    for p in pos:
+        clave = (str(p.get("tipo", "")).strip().lower(), _codigo(str(p.get("origen", ""))) + "|" +
+                 " ".join(str(p.get("origen", "")).split()[1:2]).upper())
+        g = grupos.setdefault(clave, {"tipo": p.get("tipo", ""), "origen": p.get("origen", ""), "_items": {}})
+        if len(str(p.get("origen", ""))) > len(str(g["origen"])):
+            g["origen"] = p.get("origen", "")
+        partes = [t.strip() for t in str(p.get("alimenta", "")).replace(";", ",").split(",") if t.strip()]
+        # las descripciones entre paréntesis pueden llevar comas: se vuelven a unir
+        items, buf = [], ""
+        for t in partes:
+            buf = f"{buf}, {t}" if buf else t
+            if buf.count("(") <= buf.count(")"):
+                items.append(buf); buf = ""
+        if buf:
+            items.append(buf)
+        import re as _re
+        caja = _re.search(r"\(en ([^)\s]+)\)", str(g["origen"]))
+        for t in items:
+            c = _codigo(t)
+            if caja and c == caja.group(1).upper():
+                continue   # la propia caja donde está el fusible no es un destino
+            if c not in g["_items"] or len(t) > len(g["_items"][c]):
+                g["_items"][c] = t
+    return [{"tipo": g["tipo"], "origen": g["origen"], "alimenta": ", ".join(g["_items"].values())}
+            for g in grupos.values()]
+
+
 def pagina_informe(doc: pymupdf.Document, titulo_esquema: str, paginas: list, res: dict,
                    con_ia: bool, modelo: str = ""):
     """Añade al final una página A4 con la explicación."""
@@ -289,7 +324,7 @@ def pagina_informe(doc: pymupdf.Document, titulo_esquema: str, paginas: list, re
         b = "".join("<tr>" + "".join(f"<td>{e(str(c))}</td>" for c in f) + "</tr>" for f in filas)
         return f"<table><tr>{h}</tr>{b}</table>"
 
-    filas_pos = [(p.get("tipo", ""), p.get("origen", ""), p.get("alimenta", "")) for p in pos]
+    filas_pos = [(p.get("tipo", ""), p.get("origen", ""), p.get("alimenta", "")) for p in agrupar_positivos(pos)]
     filas_mas = [(p.get("punto_masa", ""), p.get("componentes", "")) for p in mas]
     filas_fus = [(f.get("nombre", ""), f.get("alimenta", "")) for f in fus]
     filas_pm = [(p.get("nombre", ""), p.get("ubicacion", "")) for p in pms]
