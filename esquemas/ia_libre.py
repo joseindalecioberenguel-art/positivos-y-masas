@@ -61,8 +61,8 @@ FORMATO = """Devuelve exactamente este JSON:
                  "origen": "fusible, relé o borne del que viene", "alimenta": "componentes"}],
   "masas": [{"red_id": 4, "punto_masa": "G03...", "componentes": "componentes que toman masa"}],
   "quitar": [ids de redes que el análisis automático marcó mal],
-  "explicacion": "4-8 frases para un técnico: de dónde llega el positivo, qué alimenta cada fusible y dónde toma masa cada componente",
-  "avisos": ["dudas o zonas a comprobar"]
+  "explicacion": "4-8 frases para un técnico: de dónde llega el positivo, qué alimenta cada fusible y dónde toma masa cada componente. Nombra componentes, fusibles y puntos de masa, NUNCA números de red (el lector no los ve)",
+  "avisos": ["dudas o zonas a comprobar, citando componentes y no números de red"]
 }
 Incluye en "positivos" y "masas" TODAS las redes que lo sean (también las que ya estaban bien)."""
 
