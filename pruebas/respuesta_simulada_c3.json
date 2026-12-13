@@ -1,0 +1,38 @@
+{
+  "razonamiento": "Raíl 30 (red 2) alimenta P02 y P03. En P03 salen MF5 60A y MF4 60A hacia A20b (redes 7 y 8), F13 40A hacia A20b (red 12) y F11 40A hacia el motor del ventilador M28 y A28hb (red 24). En A20b, F11 15A alimenta S21ig (red 6), F13 5A sale por la vía 16 hacia P03 (red 11) y F14 15A alimenta P21i y A26au (red 15). Las masas llegan al raíl 31 por G03, G29, G21p y G21 (red 4) y por M806A (red 45).",
+  "es_esquema": true,
+  "railes": [{"red_id": 2, "borne": "30"}, {"red_id": 4, "borne": "31"}],
+  "positivos": [
+    {"red_id": 2, "tipo": "+30 permanente", "origen": "Batería (borne 30) vía P02", "alimenta": "Caja de fusibles P03"},
+    {"red_id": 7, "tipo": "tras fusible", "origen": "MF5 60A (P03)", "alimenta": "A20b vía 1 (BM05)"},
+    {"red_id": 8, "tipo": "tras fusible", "origen": "MF4 60A (P03)", "alimenta": "A20b vía 2 (BM04)"},
+    {"red_id": 12, "tipo": "tras fusible", "origen": "F13 40A (P03)", "alimenta": "A20b vía 1 verde (CM13A)"},
+    {"red_id": 24, "tipo": "tras fusible", "origen": "F11 40A (P03)", "alimenta": "Motor ventilador M28 y A28hb"},
+    {"red_id": 6, "tipo": "tras fusible", "origen": "F11 15A (A20b)", "alimenta": "Interruptor de encendido S21ig"},
+    {"red_id": 11, "tipo": "tras fusible", "origen": "F13 5A (A20b)", "alimenta": "P03 vía 23 (cable 202)"},
+    {"red_id": 15, "tipo": "tras fusible", "origen": "F14 15A (A20b)", "alimenta": "P21i y centralita A/C A26au"}
+  ],
+  "masas": [
+    {"red_id": 4, "punto_masa": "G03, G29, G21p, G21", "componentes": "P03, A26au, P21i, A28hb, A20b"},
+    {"red_id": 45, "punto_masa": "G21p (vía M806A)", "componentes": "A28hb"}
+  ],
+  "fusibles": [
+    {"nombre": "P02", "x": 166, "y": 84, "ancho": 34, "alto": 48, "alimenta": "Portafusible de batería"},
+    {"nombre": "MF5 60A", "x": 396, "y": 264, "ancho": 16, "alto": 30, "alimenta": "A20b"},
+    {"nombre": "MF4 60A", "x": 438, "y": 264, "ancho": 16, "alto": 30, "alimenta": "A20b"},
+    {"nombre": "F13 40A", "x": 572, "y": 264, "ancho": 14, "alto": 28, "alimenta": "A20b"},
+    {"nombre": "F11 40A", "x": 341, "y": 302, "ancho": 14, "alto": 28, "alimenta": "M28 / A28hb"},
+    {"nombre": "F11 15A", "x": 325, "y": 87, "ancho": 12, "alto": 26, "alimenta": "S21ig"},
+    {"nombre": "F13 5A", "x": 534, "y": 80, "ancho": 12, "alto": 26, "alimenta": "P03"},
+    {"nombre": "F14 15A", "x": 1083, "y": 87, "ancho": 12, "alto": 26, "alimenta": "P21i, A26au"}
+  ],
+  "puntos_masa": [
+    {"nombre": "G03", "x": 104, "y": 735, "ubicacion": "Vano motor, izquierda"},
+    {"nombre": "G29", "x": 1141, "y": 735, "ubicacion": "Túnel"},
+    {"nombre": "G21p", "x": 1202, "y": 735, "ubicacion": "Estribo puerta delantera izquierda"},
+    {"nombre": "G21", "x": 1230, "y": 735, "ubicacion": "Columna A izquierda"}
+  ],
+  "explicacion": "El positivo permanente (30) sale de la batería por el portafusible P02 y entra en la caja de fusibles del vano motor P03. Desde P03, los maxifusibles MF5 y MF4 (60 A) y el F13 (40 A) alimentan la centralita eléctrica central A20b, y el F11 (40 A) alimenta el motor del ventilador M28 y su centralita A28hb. Dentro de A20b, el F11 (15 A) da tensión al interruptor de encendido S21ig, el F13 (5 A) sale hacia P03 y el F14 (15 A) alimenta el cuadro P21i y la centralita del climatizador A26au. Las masas se cierran en el raíl 31: P03 a G03 (vano motor), A26au y P21i a G29 (túnel), y A20b a G21p y G21 (lado izquierdo del habitáculo); el conjunto ventilador A28hb toma masa por M806A hacia G21p.",
+  "avisos": ["Comprobar en el vehículo el estado de los puntos de masa G21p y G21, que comparten zona."],
+  "_uso": {"entrada": 0, "salida": 0, "modelo": "simulado"}
+}
