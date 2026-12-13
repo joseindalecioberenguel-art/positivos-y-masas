@@ -21,6 +21,11 @@ from .trazado import Trazado
 
 URL_APP = "https://positivos-y-masas.streamlit.app"
 
+# Modelos gratuitos de OpenRouter que responden bien en JSON y aceptan imagen (dic. 2026).
+# Si alguno deja de existir, OpenRouter pasa al siguiente; el último recurso es el router.
+MODELOS_GRATIS = ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free",
+                  "nvidia/nemotron-3.5-super-vl:free"]
+
 PROVEEDORES = {
     "OpenRouter (modelos gratis)": {"base": "https://openrouter.ai/api/v1", "modelo": "openrouter/free", "imagen": True},
     "DeepSeek": {"base": "https://api.deepseek.com", "modelo": "deepseek-v4-flash", "imagen": False},
@@ -106,12 +111,14 @@ def describir(interp, tr: Trazado, res_auto: dict, max_redes: int = 90) -> str:
 def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 100,
             formato_json: bool = True) -> tuple:
     cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 8000}
+    if isinstance(modelo, (list, tuple)):     # lista: OpenRouter prueba uno tras otro
+        cuerpo["model"], cuerpo["models"] = modelo[0], list(modelo)
     if formato_json:
         cuerpo["response_format"] = {"type": "json_object"}
     if "openrouter.ai" in base:
         # los modelos gratuitos suelen "pensar en voz alta" y se quedan sin espacio para
-        # el resultado: se les pide razonar poco y no devolver ese razonamiento
-        cuerpo["reasoning"] = {"effort": "low", "exclude": True}
+        # el resultado: se les pide razonar poco
+        cuerpo["reasoning"] = {"effort": "low"}
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions", data=json.dumps(cuerpo).encode(), method="POST",
         headers={"Authorization": f"Bearer {clave}", "Content-Type": "application/json",
@@ -121,8 +128,11 @@ def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 1
             datos = json.loads(r.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as e:
         detalle = e.read().decode("utf-8", "replace")[:300]
-        if e.code in (402, 429):
+        diario = any(t in detalle.lower() for t in ("per-day", "per day", "daily", "credits", "quota"))
+        if e.code == 402 or (e.code == 429 and diario):
             raise CupoAgotado(detalle) from e
+        if e.code == 429:   # un modelo saturado en ese momento: se prueba con el siguiente
+            raise ErrorIA("modelo saturado: " + detalle[:120]) from e
         if e.code in (401, 403):
             raise ClaveNoValida(detalle) from e
         raise ErrorIA(f"HTTP {e.code}: {detalle}") from e
@@ -142,7 +152,7 @@ def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 1
         contenido = "".join(p.get("text", "") for p in contenido if isinstance(p, dict))
     if "{" not in contenido:                 # modelos que "piensan": el JSON puede ir aquí
         contenido = (contenido + "\n" + str(msg.get("reasoning") or "")).strip()
-    return contenido, datos.get("model", modelo)
+    return contenido, datos.get("model", str(modelo))
 
 
 def _extraer_json(texto: str) -> dict:
@@ -189,16 +199,23 @@ def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
     solo_texto = [{"role": "system", "content": SISTEMA}, {"role": "user", "content": texto}]
     # varios intentos: el router de modelos gratis elige un modelo distinto cada vez
     intentos = []
-    if con_imagen:
-        intentos.append((con_img, True))
+    fijos = modelo == "openrouter/free" and "openrouter.ai" in base
+    if fijos:   # primero modelos concretos que se sabe que responden bien
+        intentos += [(con_img if con_imagen else solo_texto, True, MODELOS_GRATIS),
+                     (solo_texto, True, MODELOS_GRATIS[::-1])]
+    elif con_imagen:
+        intentos.append((con_img, True, modelo))
     recordatorio = [{"role": "system", "content": SISTEMA},
                     {"role": "user", "content": texto + "\n\nIMPORTANTE: tu respuesta debe ser SOLO el JSON, "
                                                         "sin ningún texto antes ni después."}]
-    intentos += [(solo_texto, True), (recordatorio, False)]
+    if fijos:
+        intentos += [(recordatorio, False, modelo)]
+    else:
+        intentos += [(solo_texto, True, modelo), (recordatorio, False, modelo)]
     errores = []
-    for mensajes, formato in intentos:
+    for mensajes, formato, mod in intentos:
         try:
-            salida, usado = _llamar(base, clave, modelo, mensajes, formato_json=formato)
+            salida, usado = _llamar(base, clave, mod, mensajes, formato_json=formato)
             ia = _extraer_json(salida)
             return fusionar(tr, res_auto, ia, usado)
         except (CupoAgotado, ClaveNoValida):
