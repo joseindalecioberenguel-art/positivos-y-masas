@@ -113,8 +113,8 @@ def describir(interp, tr: Trazado, res_auto: dict, max_redes: int = 90) -> str:
 
 
 def _llamar_sin_limite(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 100,
-            formato_json: bool = True) -> tuple:
-    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 3500}
+                      formato_json: bool = True, razonamiento: dict | None = None) -> tuple:
+    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 6000}
     if isinstance(modelo, (list, tuple)):     # lista: OpenRouter prueba uno tras otro
         cuerpo["model"], cuerpo["models"] = modelo[0], list(modelo)
     if formato_json:
@@ -122,7 +122,8 @@ def _llamar_sin_limite(base: str, clave: str, modelo: str, mensajes: list, timeo
     if "openrouter.ai" in base:
         # los modelos gratuitos suelen "pensar en voz alta" y se quedan sin espacio para
         # el resultado: se les pide razonar poco
-        cuerpo["reasoning"] = {"effort": "low"}
+        # (se limita a ~1000 tokens de razonamiento para que quede sitio al JSON)
+        cuerpo["reasoning"] = razonamiento or {"max_tokens": 1000}
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions", data=json.dumps(cuerpo).encode(), method="POST",
         headers={"Authorization": f"Bearer {clave}", "Content-Type": "application/json",
@@ -159,7 +160,8 @@ def _llamar_sin_limite(base: str, clave: str, modelo: str, mensajes: list, timeo
     return contenido, datos.get("model", str(modelo))
 
 
-def _llamar(base, clave, modelo, mensajes, timeout: int = T_INTENTO, formato_json: bool = True):
+def _llamar(base, clave, modelo, mensajes, timeout: int = T_INTENTO, formato_json: bool = True,
+            razonamiento: dict | None = None):
     """Igual que _llamar_sin_limite pero corta a los `timeout` segundos de reloj
     (urllib solo limita cada lectura y un modelo lento puede tardar minutos)."""
     import threading
@@ -168,7 +170,7 @@ def _llamar(base, clave, modelo, mensajes, timeout: int = T_INTENTO, formato_jso
     def tarea():
         try:
             caja["ok"] = _llamar_sin_limite(base, clave, modelo, mensajes, timeout=timeout,
-                                            formato_json=formato_json)
+                                            formato_json=formato_json, razonamiento=razonamiento)
         except BaseException as e:  # noqa: BLE001
             caja["error"] = e
 
@@ -228,28 +230,28 @@ def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
     intentos = []
     fijos = modelo == "openrouter/free" and "openrouter.ai" in base
     if fijos:   # primero modelos concretos que se sabe que responden bien
-        intentos += [(con_img if con_imagen else solo_texto, True, MODELOS_GRATIS),
-                     (solo_texto, True, MODELOS_GRATIS[::-1])]
+        intentos += [(con_img if con_imagen else solo_texto, True, MODELOS_GRATIS, None),
+                     (solo_texto, True, MODELOS_GRATIS, {"enabled": False})]
     elif con_imagen:
-        intentos.append((con_img, True, modelo))
+        intentos.append((con_img, True, modelo, None))
     recordatorio = [{"role": "system", "content": SISTEMA},
                     {"role": "user", "content": texto + "\n\nIMPORTANTE: tu respuesta debe ser SOLO el JSON, "
                                                         "sin ningún texto antes ni después."}]
     if fijos:
-        intentos += [(recordatorio, False, modelo)]
+        intentos += [(recordatorio, False, modelo, None)]
     else:
-        intentos += [(solo_texto, True, modelo), (recordatorio, False, modelo)]
+        intentos += [(solo_texto, True, modelo, None), (recordatorio, False, modelo, None)]
     errores = []
     import time
     t0 = time.monotonic()
-    for mensajes, formato, mod in intentos:
+    for mensajes, formato, mod, razon in intentos:
         queda = T_TOTAL - (time.monotonic() - t0)
         if queda < 20:
             errores.append("sin tiempo para más intentos")
             break
         try:
             salida, usado = _llamar(base, clave, mod, mensajes, timeout=int(min(T_INTENTO, queda)),
-                                    formato_json=formato)
+                                    formato_json=formato, razonamiento=razon)
             ia = _extraer_json(salida)
             return fusionar(tr, res_auto, ia, usado)
         except (CupoAgotado, ClaveNoValida):
