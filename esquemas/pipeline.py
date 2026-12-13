@@ -33,6 +33,8 @@ class Resultado:
     imagenes: list = field(default_factory=list)   # ResultadoImagen
     avisos: list = field(default_factory=list)
     uso: list = field(default_factory=list)
+    cupo_agotado: bool = False          # todas las cuentas de IA sin consultas
+    ia_usada: list = field(default_factory=list)
 
 
 def abrir_documento(datos: bytes) -> pymupdf.Document:
@@ -99,10 +101,14 @@ def _fusionar(tr: Trazado, ia: dict, rot: dict, nombres: dict) -> dict:
 def analizar_pdf(datos_pdf: bytes, paginas: list | None = None, usar_ia: bool = False,
                  api_key: str | None = None, modelo: str = MODELO_POR_DEFECTO,
                  progreso: Callable[[float, str], None] | None = None,
-                 respuesta_simulada: dict | None = None) -> Resultado:
+                 respuesta_simulada: dict | None = None,
+                 ia_libre: list | None = None) -> Resultado:
     """Analiza el PDF y devuelve el PDF anotado.
 
     paginas: índices (0-based) a analizar; None = detectar automáticamente.
+    ia_libre: cuentas de IA compatibles con OpenAI para revisar el resultado, en orden de
+        preferencia: [{"nombre", "clave", "base", "modelo", "imagen"}]. Si una agota su
+        cupo se prueba la siguiente; si fallan todas se queda el resultado automático.
     respuesta_simulada: para pruebas, usa este dict en lugar de llamar a la API.
     """
     def avisar(f, txt):
@@ -157,6 +163,28 @@ def analizar_pdf(datos_pdf: bytes, paginas: list | None = None, usar_ia: bool = 
             if not hay_algo:
                 continue
             res = auto_res
+            cuentas = [c for c in (ia_libre or []) if c.get("clave")]
+            if cuentas and not salida.cupo_agotado:
+                from . import ia_libre as il
+                for c in cuentas:
+                    avisar((n + 0.5) / max(1, total), f"Revisando con IA ({c['nombre']})…")
+                    try:
+                        res = il.revisar(principal.imagen, tr, interp, auto_res, c["clave"], c["base"],
+                                         c["modelo"], c.get("imagen", True))
+                        salida.ia_usada.append(f"{c['nombre']} · {res.get('_ia', '')}")
+                        break
+                    except il.CupoAgotado:
+                        salida.avisos.append(f"{c['nombre']}: se han agotado las consultas gratuitas de hoy.")
+                        continue
+                    except il.ClaveNoValida:
+                        salida.avisos.append(f"{c['nombre']}: la clave no es válida o ha caducado.")
+                        continue
+                    except Exception as e:  # la IA falló: se queda el automático
+                        salida.avisos.append(f"{c['nombre']}: la IA no respondió bien ({str(e)[:120]}). "
+                                             "Se muestra el resultado automático.")
+                        break
+                else:
+                    salida.cupo_agotado = True
 
         avisar((n + 0.8) / max(1, total), "Dibujando sobre el PDF…")
         for f in fs:
@@ -167,8 +195,9 @@ def analizar_pdf(datos_pdf: bytes, paginas: list | None = None, usar_ia: bool = 
         salida.avisos.append("No se ha encontrado ningún esquema analizable en las páginas indicadas.")
     titulo = (doc.metadata or {}).get("title") or "Esquema eléctrico"
     for ri in salida.imagenes:
-        pagina_informe(doc, titulo, ri.paginas, ri.resultado, usar_ia,
-                       (ri.resultado.get("_uso") or {}).get("modelo", modelo))
+        con_ia = usar_ia or bool(ri.resultado.get("_ia"))
+        pagina_informe(doc, titulo, ri.paginas, ri.resultado, con_ia,
+                       ri.resultado.get("_ia") or (ri.resultado.get("_uso") or {}).get("modelo", modelo))
     buf = io.BytesIO()
     doc.save(buf, garbage=3, deflate=True)
     salida.pdf = buf.getvalue()
