@@ -21,7 +21,16 @@ Sube el **PDF o una captura (JPG/PNG) de un esquema eléctrico** y recibe un PDF
    - Se identifican los componentes a los que llega cada cable.
 5. **Salida.** Se dibuja encima del PDF original, en vectorial y respetando los recortes de las vistas ampliadas, y se añade el informe.
 
-Opcional: quien tenga una clave de la API de Claude puede activar un análisis con IA en el panel lateral, con coste en su propia cuenta. No hace falta para marcar positivos y masas.
+### Mejora con IA (opcional y gratuita)
+
+Además del análisis automático, la web puede pedir a una IA que **revise y corrija** el resultado y redacte la explicación. La IA recibe lo que ya ha encontrado el análisis automático (cables numerados, rótulos cercanos, componentes, fusibles y leyenda) y, si el modelo lo admite, la imagen del esquema con las redes numeradas.
+
+- **Por defecto** usa la clave de OpenRouter de la web (secreto `OPENROUTER_API_KEY`) con el router de modelos gratuitos `openrouter/free`: unas 50 consultas al día sin coste.
+- Si se acaban, el botón **«Conectar con mi cuenta de OpenRouter»** permite iniciar sesión con una cuenta propia (gratis) y seguir con sus consultas.
+- En **«Otra IA con tu propia clave»** se puede usar DeepSeek, Mistral o Claude con la clave de cada uno.
+- Si la IA falla o no hay consultas, siempre queda el resultado automático.
+
+Con IA el esquema se envía al servicio elegido, y los modelos gratuitos pueden usar los datos para mejorar sus modelos. Sin IA, nada sale de la web.
 
 ## Uso local (Windows)
 
@@ -57,12 +66,13 @@ También incluye un `Dockerfile` por si algún día se quiere alojar en otro ser
 ```
 app.py                Interfaz web (Streamlit)
 analizar.py           Línea de comandos
-Dockerfile            Imagen para Hugging Face Spaces
+Dockerfile            Imagen Docker opcional
 esquemas/
   pdf_io.py           Lectura del PDF, imagen nativa, paso píxel ⇄ página, zona visible
   trazado.py          Visión por computador: cables, puentes, cruces, redes, raíles
   textos.py           Textos: capa del PDF u OCR (RapidOCR); leyenda de componentes
   reglas.py           Interpretación automática: fusibles, positivos, masas, explicación
+  ia_libre.py         (Opcional) revisión con IA: OpenRouter gratis, DeepSeek, Mistral; inicio de sesión OpenRouter
   ia.py               (Opcional) análisis con Claude usando la clave del usuario
   pipeline.py         Orquestación
   salida.py           Dibujo sobre el PDF, leyenda y página de explicación

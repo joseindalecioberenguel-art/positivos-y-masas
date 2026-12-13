@@ -11,6 +11,7 @@ import pymupdf
 import streamlit as st
 
 from esquemas import textos
+from esquemas import ia_libre
 from esquemas.ia import MODELOS
 from esquemas.pipeline import analizar_pdf
 
@@ -54,22 +55,65 @@ if clave_app and not st.session_state.get("dentro"):
         st.rerun()
     st.stop()
 
+# ---------------------------------------- vuelta del inicio de sesión en OpenRouter
+_qp = st.query_params
+if "code" in _qp and not st.session_state.get("or_clave"):
+    try:
+        st.session_state["or_clave"] = ia_libre.canjear_codigo_openrouter(_qp["code"])
+        st.toast("Cuenta de OpenRouter conectada ✅")
+    except Exception:
+        st.error("No se pudo conectar la cuenta de OpenRouter. Vuelve a intentarlo.")
+    st.query_params.clear()
+
 # ------------------------------------------------------------------ lateral
 with st.sidebar:
     st.header("Ajustes")
     paginas_txt = st.text_input("Páginas a analizar", placeholder="automático (p. ej. 2, 5-6)")
-    st.caption("El análisis es **automático y gratuito**: no se envía el esquema a ningún servicio.")
-    with st.expander("Opcional: análisis con IA (tu propia clave de Claude)"):
-        st.caption("Solo si quieres una explicación redactada por IA. Tiene coste en tu cuenta de "
-                   "Anthropic. No es necesario para marcar positivos y masas.")
-        clave_servidor = _secreto("ANTHROPIC_API_KEY")
-        api_key = clave_servidor or st.text_input("Clave de API de Anthropic", type="password",
-                                                   help="Se usa solo en esta sesión y no se guarda.")
-        nombre_modelo = st.selectbox("Modelo", list(MODELOS))
-        modelo = MODELOS[nombre_modelo]
-    usar_ia = bool(api_key)
-    if usar_ia:
-        st.info("Se usará la IA con la clave indicada.")
+
+    st.subheader("Mejorar con IA (gratis)")
+    clave_app = _secreto("OPENROUTER_API_KEY")
+    clave_usuario = st.session_state.get("or_clave", "")
+    usar_ia_libre = st.toggle("Revisar el resultado con IA", value=bool(clave_app or clave_usuario),
+                              help="La IA revisa y corrige lo que ha encontrado el análisis automático y "
+                                   "redacta la explicación. Si falla o no hay consultas, se queda el automático.")
+    if clave_app:
+        st.caption("Usa la cuenta de OpenRouter de esta web (modelos gratuitos, unas 50 consultas al día).")
+    if clave_usuario:
+        st.success("Conectado con tu cuenta de OpenRouter")
+        if st.button("Desconectar mi cuenta"):
+            st.session_state.pop("or_clave", None)
+            st.rerun()
+    else:
+        st.link_button("🔑 Conectar con mi cuenta de OpenRouter", ia_libre.url_conexion_openrouter(),
+                       help="Gratis. Inicias sesión en OpenRouter y la web usa tus propias consultas "
+                            "gratuitas (útil si se han acabado las de hoy).")
+    with st.expander("Otra IA con tu propia clave"):
+        proveedor = st.selectbox("Servicio", list(ia_libre.PROVEEDORES) + ["Claude (Anthropic, de pago)"])
+        clave_manual = st.text_input("Clave de API", type="password", help="Solo se usa en esta sesión; no se guarda.")
+        if proveedor.startswith("Claude"):
+            nombre_modelo = st.selectbox("Modelo de Claude", list(MODELOS))
+            modelo = MODELOS[nombre_modelo]
+        else:
+            modelo = ""
+    st.caption("Con IA, el esquema se envía al servicio elegido; los modelos gratuitos pueden guardar los datos "
+               "para mejorar sus modelos. Sin IA, nada sale de esta web.")
+
+    # cuentas a probar en orden (si una agota su cupo, se pasa a la siguiente)
+    usar_ia = bool(clave_manual) and proveedor.startswith("Claude")
+    api_key = clave_manual if usar_ia else ""
+    cuentas = []
+    if usar_ia_libre:
+        base_or = ia_libre.PROVEEDORES["OpenRouter (modelos gratis)"]
+        if clave_app:
+            cuentas.append({"nombre": "OpenRouter (cuenta de la web)", "clave": clave_app, "base": base_or["base"],
+                            "modelo": base_or["modelo"], "imagen": True})
+        if clave_usuario:
+            cuentas.append({"nombre": "OpenRouter (tu cuenta)", "clave": clave_usuario, "base": base_or["base"],
+                            "modelo": base_or["modelo"], "imagen": True})
+        if clave_manual and not usar_ia:
+            p = ia_libre.PROVEEDORES[proveedor]
+            cuentas.append({"nombre": proveedor, "clave": clave_manual, "base": p["base"],
+                            "modelo": p["modelo"], "imagen": p["imagen"]})
 
 # ---------------------------------------------------------------- principal
 st.title("⚡ Positivos y masas")
@@ -98,7 +142,7 @@ if archivo and st.button("Analizar", type="primary"):
     barra = st.progress(0.0, text="Empezando…")
     try:
         res = analizar_pdf(datos, paginas=paginas, usar_ia=usar_ia, api_key=api_key, modelo=modelo,
-                           progreso=lambda f, t: barra.progress(min(1.0, f), text=t))
+                           progreso=lambda f, t: barra.progress(min(1.0, f), text=t), ia_libre=cuentas)
     except Exception as e:  # errores de API, PDF raro...
         nombre = type(e).__name__
         if "Authentication" in nombre:
@@ -118,6 +162,12 @@ res = st.session_state.get("res")
 if res:
     for a in res.avisos:
         st.warning(a)
+    if res.cupo_agotado:
+        st.info("Se han acabado las consultas gratuitas de IA de hoy. El resultado de abajo es el automático. "
+                "Para usar la IA ahora, conecta tu propia cuenta gratuita de OpenRouter y vuelve a analizar.")
+        st.link_button("🔑 Conectar con mi cuenta de OpenRouter", ia_libre.url_conexion_openrouter())
+    if res.ia_usada:
+        st.caption("Revisado con IA: " + ", ".join(res.ia_usada))
     if res.imagenes:
         st.download_button("⬇️ Descargar PDF marcado", res.pdf,
                            file_name=f"{st.session_state['nombre']}_positivos_y_masas.pdf",
