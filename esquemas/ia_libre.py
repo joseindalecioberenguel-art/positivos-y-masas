@@ -27,8 +27,8 @@ MODELOS_GRATIS = ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"
                   "meta/muse-ember-1.1:free"]
 # Tiempo máximo de cada intento y de toda la revisión: si la IA tarda más,
 # se queda el resultado automático (el usuario no espera eternamente).
-T_INTENTO = 75
-T_TOTAL = 170
+T_INTENTO = 110
+T_TOTAL = 200
 
 PROVEEDORES = {
     "OpenRouter (modelos gratis)": {"base": "https://openrouter.ai/api/v1", "modelo": "openrouter/free", "imagen": True},
@@ -114,7 +114,7 @@ def describir(interp, tr: Trazado, res_auto: dict, max_redes: int = 90) -> str:
 
 def _llamar_sin_limite(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 100,
                       formato_json: bool = True, razonamiento: dict | None = None) -> tuple:
-    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 6000}
+    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 16000}
     if isinstance(modelo, (list, tuple)):     # lista: OpenRouter prueba uno tras otro
         cuerpo["model"], cuerpo["models"] = modelo[0], list(modelo)
     if formato_json:
@@ -122,8 +122,8 @@ def _llamar_sin_limite(base: str, clave: str, modelo: str, mensajes: list, timeo
     if "openrouter.ai" in base:
         # los modelos gratuitos suelen "pensar en voz alta" y se quedan sin espacio para
         # el resultado: se les pide razonar poco
-        # (se limita a ~1000 tokens de razonamiento para que quede sitio al JSON)
-        cuerpo["reasoning"] = razonamiento or {"max_tokens": 1000}
+        # (los modelos que "piensan" necesitan margen: por eso max_tokens es alto)
+        cuerpo["reasoning"] = razonamiento or {"effort": "low"}
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions", data=json.dumps(cuerpo).encode(), method="POST",
         headers={"Authorization": f"Bearer {clave}", "Content-Type": "application/json",
@@ -230,8 +230,7 @@ def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
     intentos = []
     fijos = modelo == "openrouter/free" and "openrouter.ai" in base
     if fijos:   # primero modelos concretos que se sabe que responden bien
-        intentos += [(con_img if con_imagen else solo_texto, True, MODELOS_GRATIS, None),
-                     (solo_texto, True, MODELOS_GRATIS, {"enabled": False})]
+        intentos += [(con_img if con_imagen else solo_texto, True, MODELOS_GRATIS, None)]
     elif con_imagen:
         intentos.append((con_img, True, modelo, None))
     recordatorio = [{"role": "system", "content": SISTEMA},
