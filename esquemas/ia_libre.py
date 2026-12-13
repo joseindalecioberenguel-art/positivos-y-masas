@@ -102,9 +102,11 @@ def describir(interp, tr: Trazado, res_auto: dict, max_redes: int = 90) -> str:
     return "\n".join(lineas)
 
 
-def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 120) -> str:
-    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 3000,
-              "response_format": {"type": "json_object"}}
+def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 150,
+            formato_json: bool = True) -> tuple:
+    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 8000}
+    if formato_json:
+        cuerpo["response_format"] = {"type": "json_object"}
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions", data=json.dumps(cuerpo).encode(), method="POST",
         headers={"Authorization": f"Bearer {clave}", "Content-Type": "application/json",
@@ -127,17 +129,43 @@ def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 1
             raise CupoAgotado(msg)
         raise ErrorIA(msg)
     try:
-        return datos["choices"][0]["message"]["content"] or "", datos.get("model", modelo)
+        msg = datos["choices"][0]["message"]
     except Exception as e:
         raise ErrorIA("Respuesta inesperada de la IA") from e
+    contenido = msg.get("content") or ""
+    if isinstance(contenido, list):          # algunos proveedores devuelven partes
+        contenido = "".join(p.get("text", "") for p in contenido if isinstance(p, dict))
+    if "{" not in contenido:                 # modelos que "piensan": el JSON puede ir aquí
+        contenido = (contenido + "\n" + str(msg.get("reasoning") or "")).strip()
+    return contenido, datos.get("model", modelo)
 
 
 def _extraer_json(texto: str) -> dict:
-    texto = re.sub(r"```(?:json)?", "", texto)
-    i, j = texto.find("{"), texto.rfind("}")
-    if i < 0 or j <= i:
-        raise ErrorIA("La IA no devolvió JSON")
-    return json.loads(texto[i:j + 1])
+    """Busca el objeto JSON de la respuesta aunque venga con texto alrededor."""
+    texto = re.sub(r"```(?:json)?", "", texto or "")
+    candidatos = []
+    pila = 0
+    inicio = None
+    for k, ch in enumerate(texto):
+        if ch == "{":
+            if pila == 0:
+                inicio = k
+            pila += 1
+        elif ch == "}" and pila:
+            pila -= 1
+            if pila == 0 and inicio is not None:
+                candidatos.append(texto[inicio:k + 1])
+    for c in sorted(candidatos, key=len, reverse=True):
+        try:
+            d = json.loads(c)
+        except Exception:
+            try:
+                d = json.loads(re.sub(r",\s*([}\]])", r"\1", c))   # comas sobrantes
+            except Exception:
+                continue
+        if isinstance(d, dict) and ("positivos" in d or "masas" in d or "explicacion" in d):
+            return d
+    raise ErrorIA("respuesta sin JSON: " + re.sub(r"\s+", " ", texto)[:140])
 
 
 def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
@@ -152,16 +180,24 @@ def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
     if con_imagen:
         s = min(1.0, 1600 / max(tr.ancho, tr.alto))
         contenido.append({"type": "image_url", "image_url": {"url": _png_data_url(imagen_numerada(img, tr, s))}})
-    mensajes = [{"role": "system", "content": SISTEMA}, {"role": "user", "content": contenido}]
-    try:
-        salida, usado = _llamar(base, clave, modelo, mensajes)
-    except ErrorIA:
-        if not con_imagen:
+    con_img = [{"role": "system", "content": SISTEMA}, {"role": "user", "content": contenido}]
+    solo_texto = [{"role": "system", "content": SISTEMA}, {"role": "user", "content": texto}]
+    # varios intentos: el router de modelos gratis elige un modelo distinto cada vez
+    intentos = []
+    if con_imagen:
+        intentos.append((con_img, True))
+    intentos += [(solo_texto, True), (solo_texto, False)]
+    errores = []
+    for mensajes, formato in intentos:
+        try:
+            salida, usado = _llamar(base, clave, modelo, mensajes, formato_json=formato)
+            ia = _extraer_json(salida)
+            return fusionar(tr, res_auto, ia, usado)
+        except (CupoAgotado, ClaveNoValida):
             raise
-        # algunos modelos no aceptan imágenes: reintentar solo con texto
-        salida, usado = _llamar(base, clave, modelo, [mensajes[0], {"role": "user", "content": texto}])
-    ia = _extraer_json(salida)
-    return fusionar(tr, res_auto, ia, usado)
+        except Exception as e:
+            errores.append(str(e)[:160])
+    raise ErrorIA(" | ".join(errores))
 
 
 def fusionar(tr: Trazado, auto: dict, ia: dict, modelo: str) -> dict:
