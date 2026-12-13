@@ -24,7 +24,11 @@ URL_APP = "https://positivos-y-masas.streamlit.app"
 # Modelos gratuitos de OpenRouter que responden bien en JSON y aceptan imagen (dic. 2026).
 # Si alguno deja de existir, OpenRouter pasa al siguiente; el último recurso es el router.
 MODELOS_GRATIS = ["google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free",
-                  "nvidia/nemotron-3.5-super-vl:free"]
+                  "meta/muse-ember-1.1:free"]
+# Tiempo máximo de cada intento y de toda la revisión: si la IA tarda más,
+# se queda el resultado automático (el usuario no espera eternamente).
+T_INTENTO = 75
+T_TOTAL = 170
 
 PROVEEDORES = {
     "OpenRouter (modelos gratis)": {"base": "https://openrouter.ai/api/v1", "modelo": "openrouter/free", "imagen": True},
@@ -108,9 +112,9 @@ def describir(interp, tr: Trazado, res_auto: dict, max_redes: int = 90) -> str:
     return "\n".join(lineas)
 
 
-def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 100,
+def _llamar_sin_limite(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 100,
             formato_json: bool = True) -> tuple:
-    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 8000}
+    cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 3500}
     if isinstance(modelo, (list, tuple)):     # lista: OpenRouter prueba uno tras otro
         cuerpo["model"], cuerpo["models"] = modelo[0], list(modelo)
     if formato_json:
@@ -153,6 +157,29 @@ def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 1
     if "{" not in contenido:                 # modelos que "piensan": el JSON puede ir aquí
         contenido = (contenido + "\n" + str(msg.get("reasoning") or "")).strip()
     return contenido, datos.get("model", str(modelo))
+
+
+def _llamar(base, clave, modelo, mensajes, timeout: int = T_INTENTO, formato_json: bool = True):
+    """Igual que _llamar_sin_limite pero corta a los `timeout` segundos de reloj
+    (urllib solo limita cada lectura y un modelo lento puede tardar minutos)."""
+    import threading
+    caja = {}
+
+    def tarea():
+        try:
+            caja["ok"] = _llamar_sin_limite(base, clave, modelo, mensajes, timeout=timeout,
+                                            formato_json=formato_json)
+        except BaseException as e:  # noqa: BLE001
+            caja["error"] = e
+
+    h = threading.Thread(target=tarea, daemon=True)
+    h.start()
+    h.join(timeout)
+    if h.is_alive():
+        raise ErrorIA(f"la IA tardó más de {timeout} s")
+    if "error" in caja:
+        raise caja["error"]
+    return caja["ok"]
 
 
 def _extraer_json(texto: str) -> dict:
@@ -213,9 +240,16 @@ def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
     else:
         intentos += [(solo_texto, True, modelo), (recordatorio, False, modelo)]
     errores = []
+    import time
+    t0 = time.monotonic()
     for mensajes, formato, mod in intentos:
+        queda = T_TOTAL - (time.monotonic() - t0)
+        if queda < 20:
+            errores.append("sin tiempo para más intentos")
+            break
         try:
-            salida, usado = _llamar(base, clave, mod, mensajes, formato_json=formato)
+            salida, usado = _llamar(base, clave, mod, mensajes, timeout=int(min(T_INTENTO, queda)),
+                                    formato_json=formato)
             ia = _extraer_json(salida)
             return fusionar(tr, res_auto, ia, usado)
         except (CupoAgotado, ClaveNoValida):
