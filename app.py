@@ -14,6 +14,7 @@ from esquemas import textos
 from esquemas import ia_libre
 from esquemas.ia import MODELOS
 from esquemas.pipeline import analizar_pdf
+from esquemas.salida import agrupar_positivos
 
 MAX_MB = 40
 
@@ -184,7 +185,7 @@ if res:
             c1, c2 = st.columns(2)
             with c1:
                 st.markdown("**Positivos**")
-                for x in r.get("positivos", []):
+                for x in agrupar_positivos(r.get("positivos", [])):
                     st.markdown(f"- {x.get('tipo', '')}: {x.get('origen', '')} → {x.get('alimenta', '')}")
             with c2:
                 st.markdown("**Masas**")
