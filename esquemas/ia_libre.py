@@ -43,7 +43,8 @@ class ErrorIA(Exception):
 SISTEMA = """Eres un técnico experto en electricidad del automóvil. Revisas el análisis automático de un \
 esquema eléctrico para marcar POSITIVOS (alimentación: borne 30/15, salidas de fusibles y relés de \
 alimentación) y MASAS (borne 31, puntos de masa, cables de masa). No marques señales, sensores ni buses \
-CAN/LIN. Usa solo los números de red que te dan. Responde SOLO con un objeto JSON válido, en español."""
+CAN/LIN. Usa solo los números de red que te dan. No escribas tu razonamiento: responde directamente \
+y SOLO con un objeto JSON válido, en español, empezando por "{"."""
 
 FORMATO = """Devuelve exactamente este JSON:
 {
@@ -102,11 +103,15 @@ def describir(interp, tr: Trazado, res_auto: dict, max_redes: int = 90) -> str:
     return "\n".join(lineas)
 
 
-def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 150,
+def _llamar(base: str, clave: str, modelo: str, mensajes: list, timeout: int = 100,
             formato_json: bool = True) -> tuple:
     cuerpo = {"model": modelo, "messages": mensajes, "temperature": 0.1, "max_tokens": 8000}
     if formato_json:
         cuerpo["response_format"] = {"type": "json_object"}
+    if "openrouter.ai" in base:
+        # los modelos gratuitos suelen "pensar en voz alta" y se quedan sin espacio para
+        # el resultado: se les pide razonar poco y no devolver ese razonamiento
+        cuerpo["reasoning"] = {"effort": "low", "exclude": True}
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions", data=json.dumps(cuerpo).encode(), method="POST",
         headers={"Authorization": f"Bearer {clave}", "Content-Type": "application/json",
@@ -186,7 +191,10 @@ def revisar(img: np.ndarray, tr: Trazado, interp, res_auto: dict, clave: str,
     intentos = []
     if con_imagen:
         intentos.append((con_img, True))
-    intentos += [(solo_texto, True), (solo_texto, False)]
+    recordatorio = [{"role": "system", "content": SISTEMA},
+                    {"role": "user", "content": texto + "\n\nIMPORTANTE: tu respuesta debe ser SOLO el JSON, "
+                                                        "sin ningún texto antes ni después."}]
+    intentos += [(solo_texto, True), (recordatorio, False)]
     errores = []
     for mensajes, formato in intentos:
         try:
