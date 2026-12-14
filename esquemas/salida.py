@@ -13,6 +13,7 @@ from .trazado import Trazado
 ROJO = (0.86, 0.0, 0.0)
 ROJO_CLARO = (1.0, 0.25, 0.25)
 AZUL_RAIL = (0.0, 0.35, 0.85)
+AZUL = (0.0, 0.30, 0.95)        # masas
 
 
 def _k(m: pymupdf.Matrix) -> float:
@@ -182,13 +183,13 @@ def dibujar_en_pagina(page: pymupdf.Page, fuente: FuentePagina, tr: Trazado, res
               lineCap=1, lineJoin=1, closePath=False)
     sh.commit(overlay=True)
 
-    # --- masas: trazo discontinuo rojo
+    # --- masas: trazo discontinuo azul
     sh = page.new_shape()
     for rid in masa_ids:
         for pl in trazos(rid):
             sh.draw_polyline(pl)
     d = max(1.5, 3.2 * g * k)
-    sh.finish(color=ROJO, width=max(0.8, 1.35 * g * k), dashes=f"[{d:.2f} {d * 0.75:.2f}] 0",
+    sh.finish(color=AZUL, width=max(0.8, 1.35 * g * k), dashes=f"[{d:.2f} {d * 0.75:.2f}] 0",
               stroke_opacity=0.95, closePath=False)
     sh.commit(overlay=True)
 
@@ -204,11 +205,12 @@ def dibujar_en_pagina(page: pymupdf.Page, fuente: FuentePagina, tr: Trazado, res
         rad = 7 * g
         if not dentro(c):
             continue
-        page.draw_circle(_pt(c, m), rad * k, color=ROJO, width=max(0.8, 0.5 * g * k), overlay=True)
+        col = AZUL if borne == "31" else ROJO
+        page.draw_circle(_pt(c, m), rad * k, color=col, width=max(0.8, 0.5 * g * k), overlay=True)
         etiqueta = {"30": "+30", "15": "+15", "31": "MASA 31"}.get(borne, borne)
         if r.red_id in pos_ids or r.red_id in masa_ids:
             rot.poner([((c[0] + rad + 2, r.y - rad - 2), "izq"), ((c[0] + rad + 2, r.y + rad + 8), "izq")],
-                      m, etiqueta, tam)
+                      m, etiqueta, tam, color=col)
 
     # --- fusibles
     for f in res.get("fusibles", []) or []:
@@ -233,9 +235,9 @@ def dibujar_en_pagina(page: pymupdf.Page, fuente: FuentePagina, tr: Trazado, res
         rad = 7 * g
         if not dentro((x, y)):
             continue
-        page.draw_circle(_pt((x, y), m), rad * k, color=ROJO, width=max(0.8, 0.5 * g * k), overlay=True)
+        page.draw_circle(_pt((x, y), m), rad * k, color=AZUL, width=max(0.8, 0.5 * g * k), overlay=True)
         rot.poner([((x, y + rad + 4 * g), "centro"), ((x, y - rad - 2 * g), "centro")],
-                  m, f"MASA {pm.get('nombre', '')}".strip(), tam * 0.9)
+                  m, f"MASA {pm.get('nombre', '')}".strip(), tam * 0.9, color=AZUL)
 
     # --- leyenda
     if leyenda:
@@ -261,10 +263,10 @@ def _leyenda(page: pymupdf.Page, rv: pymupdf.Rect):
     page.insert_text(pymupdf.Point(x0 + 42, y0) * dr, "Positivos (+30, +15 y tras fusible)",
                      fontname="hebo", fontsize=7.5, color=ROJO, rotate=page.rotation, overlay=True)
     y1 = y0 + 17
-    page.draw_line(pymupdf.Point(x0, y1 - 3) * dr, pymupdf.Point(x0 + 34, y1 - 3) * dr, color=ROJO,
+    page.draw_line(pymupdf.Point(x0, y1 - 3) * dr, pymupdf.Point(x0 + 34, y1 - 3) * dr, color=AZUL,
                    width=1.8, dashes="[4 3] 0", overlay=True)
     page.insert_text(pymupdf.Point(x0 + 42, y1) * dr, "Masas (31)", fontname="hebo", fontsize=7.5,
-                     color=ROJO, rotate=page.rotation, overlay=True)
+                     color=AZUL, rotate=page.rotation, overlay=True)
 
 
 # ------------------------------------------------------------------ informe
