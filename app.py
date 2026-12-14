@@ -119,7 +119,7 @@ with st.sidebar:
 # ---------------------------------------------------------------- principal
 st.title("⚡ Positivos y masas")
 st.write("Sube el PDF (o una captura) de un esquema eléctrico y obtén un PDF con los **positivos** "
-         "(rotulador rojo) y las **masas** (rojo discontinuo) marcados, más una página con la explicación. "
+         "(rotulador rojo) y las **masas** (azul discontinuo) marcados, más una página con la explicación. "
          "Probado con esquemas tipo HGS y VW (ElsaPro). Gratis; si activas la IA, se usa para revisar el resultado.")
 
 archivo = st.file_uploader("Esquema eléctrico (PDF o imagen JPG/PNG)", type=["pdf", "jpg", "jpeg", "png"])

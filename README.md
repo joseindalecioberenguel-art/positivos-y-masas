@@ -3,7 +3,7 @@
 Sube el **PDF o una captura (JPG/PNG) de un esquema eléctrico** y recibe un PDF con:
 
 - los **positivos** marcados con rotulador rojo: el raíl 30/15 y el cable que sale de cada fusible,
-- las **masas** en rojo discontinuo: el raíl 31, todos sus cables y los puntos de masa (G03, G29…),
+- las **masas** en azul discontinuo: el raíl 31, todos sus cables y los puntos de masa (G03, G29…),
 - los **fusibles** y **puntos de masa** recuadrados y rotulados,
 - una **página final con la explicación**: qué alimenta cada fusible y dónde toma masa cada componente. Usa las descripciones de la leyenda del propio PDF.
 
