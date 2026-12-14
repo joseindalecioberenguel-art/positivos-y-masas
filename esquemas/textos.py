@@ -61,17 +61,89 @@ def ocr_imagen(img_rgb: np.ndarray) -> list[Token]:
     bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
     if f != 1.0:
         bgr = cv2.resize(bgr, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
-    try:
-        res, _ = _motor()(bgr)
-    except Exception:
-        return []
-    tokens = []
-    for caja, texto, _conf in res or []:
-        xs = [p[0] / f for p in caja]; ys = [p[1] / f for p in caja]
-        texto = texto.strip()
-        if texto:
-            tokens.append(Token(texto, min(xs), min(ys), max(xs), max(ys)))
-    return _partir(tokens)
+    # Se lee por trozos: con la imagen entera el OCR llega a usar más de 1 GB de memoria y
+    # el servidor gratuito se cae. Los trozos se solapan mucho a lo ancho (la mitad) para que
+    # cada línea de texto quepa entera en alguno de ellos, y algo a lo alto.
+    H, W = bgr.shape[:2]
+
+    def posiciones(n, lado, solape):
+        if n <= lado:
+            return [0]
+        return sorted(set(list(range(0, n - lado, lado - solape)) + [n - lado]))
+
+    if H * W <= MAX_PX_DE_GOLPE:      # imagen pequeña: de una vez, como siempre
+        ys, xs = [0], [0]
+        alto_t, ancho_t = H, W
+    else:
+        ys = posiciones(H, ALTO_OCR, SOLAPE_ALTO)
+        xs = posiciones(W, ANCHO_OCR, SOLAPE_ANCHO)
+        alto_t, ancho_t = ALTO_OCR, ANCHO_OCR
+    enteros, cortados = [], []
+    for y0 in ys:
+        for x0 in xs:
+            trozo = bgr[y0:y0 + alto_t, x0:x0 + ancho_t]
+            if trozo.size == 0 or trozo.min() > 200:      # trozo en blanco: nada que leer
+                continue
+            try:
+                res, _ = _motor()(np.ascontiguousarray(trozo))
+            except Exception:
+                continue
+            th, tw = trozo.shape[:2]
+            for caja, texto, _conf in res or []:
+                texto = texto.strip()
+                if not texto:
+                    continue
+                cx = [p[0] for p in caja]; cy = [p[1] for p in caja]
+                tok = Token(texto, (x0 + min(cx)) / f, (y0 + min(cy)) / f,
+                            (x0 + max(cx)) / f, (y0 + max(cy)) / f)
+                # ¿toca un borde interior del trozo? entonces puede estar cortado
+                borde = 6
+                corta = ((x0 > 0 and min(cx) < borde) or (y0 > 0 and min(cy) < borde)
+                         or (x0 + tw < W and max(cx) > tw - borde) or (y0 + th < H and max(cy) > th - borde))
+                (cortados if corta else enteros).append(tok)
+    # los cortados solo se usan si ningún trozo vio ese texto entero (líneas muy largas);
+    # entre varios cortados del mismo sitio se queda el más ancho
+    cortados.sort(key=lambda t: -(t.x1 - t.x0))
+    tokens = list(enteros)
+    for t in cortados:
+        if not any(_solapan(t, u) for u in tokens):
+            tokens.append(t)
+    return _sin_duplicados(_partir(tokens))
+
+
+MAX_PX_DE_GOLPE = 3_000_000   # hasta aquí la memoria del OCR va sobrada
+ALTO_OCR = 800        # >= 736 para que el detector no vuelva a ampliar el trozo
+SOLAPE_ALTO = 260
+ANCHO_OCR = 1500
+SOLAPE_ANCHO = 750
+
+
+def _solapan(a: Token, b: Token) -> bool:
+    ix = min(a.x1, b.x1) - max(a.x0, b.x0)
+    iy = min(a.y1, b.y1) - max(a.y0, b.y0)
+    if ix <= 0 or iy <= 0:
+        return False
+    return ix * iy > 0.3 * min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0))
+
+
+def _sin_duplicados(palabras: list[Token]) -> list[Token]:
+    """Quita las palabras leídas dos veces en trozos solapados (misma zona de la imagen).
+    Si las dos lecturas difieren se queda la primera (la de su trozo, sin cortar)."""
+    salida = []
+    for t in palabras:
+        if any(_iou(t, u) > 0.4 for u in salida):
+            continue
+        salida.append(t)
+    return salida
+
+
+def _iou(a: Token, b: Token) -> float:
+    ix = min(a.x1, b.x1) - max(a.x0, b.x0)
+    iy = min(a.y1, b.y1) - max(a.y0, b.y0)
+    if ix <= 0 or iy <= 0:
+        return 0.0
+    i = ix * iy
+    return i / ((a.x1 - a.x0) * (a.y1 - a.y0) + (b.x1 - b.x0) * (b.y1 - b.y0) - i)
 
 
 def _partir(tokens: list[Token]) -> list[Token]:
